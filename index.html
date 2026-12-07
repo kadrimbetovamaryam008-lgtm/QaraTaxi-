@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Qorao'zak Taxi</title>
+  <link rel="stylesheet" href="https://unpkg.com" />
+  <script src="https://unpkg.com"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+    body, html { height: 100%; width: 100%; background: #121212; color: #fff; overflow: hidden; }
+    #authScreen {
+      position: fixed; inset: 0; background: #121212; z-index: 999;
+      display: flex; flex-direction: column; justify-content: center; padding: 24px;
+    }
+    .logo { font-size: 28px; font-weight: 800; color: #ffcc00; margin-bottom: 8px; text-align: center; }
+    .sub { font-size: 14px; color: #aaa; text-align: center; margin-bottom: 24px; }
+    input, select {
+      width: 100%; padding: 14px; margin-bottom: 12px; border-radius: 12px;
+      border: 1px solid #333; background: #1e1e1e; color: #fff; font-size: 16px;
+    }
+    .btn {
+      width: 100%; padding: 15px; border: none; border-radius: 12px;
+      background: #ffcc00; color: #000; font-size: 16px; font-weight: 700; cursor: pointer;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-green { background: #30d158; color: #000; text-decoration: none; display: block; text-align: center; }
+    .btn-red { background: #ff453a; color: #fff; }
+    .topbar {
+      position: fixed; top: 12px; left: 12px; right: 12px; z-index: 500;
+      display: flex; justify-content: space-between; align-items: center;
+      background: rgba(24, 24, 26, 0.94); padding: 10px 14px; border-radius: 16px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+    }
+    .role-switch { background: #2c2c2e; border-radius: 10px; padding: 4px; display: flex; gap: 4px; }
+    .role-btn {
+      padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: bold;
+      border: none; background: transparent; color: #aaa; cursor: pointer;
+    }
+    .role-btn.active { background: #ffcc00; color: #000; }
+    #map { height: 58%; width: 100%; z-index: 1; }
+    .panel {
+      height: 42%; background: #1c1c1e; padding: 16px;
+      border-top-left-radius: 22px; border-top-right-radius: 22px;
+      position: relative; z-index: 10; margin-top: -16px;
+      display: flex; flex-direction: column; justify-content: space-between; overflow-y: auto;
+    }
+    .box { background: #2c2c2e; padding: 10px 12px; border-radius: 12px; margin-bottom: 8px; font-size: 13px; }
+    .tariff-badge {
+      display: inline-block; padding: 4px 8px; border-radius: 6px; font-size: 11px; font-weight: bold;
+      background: #30d15822; color: #30d158; margin-bottom: 6px;
+    }
+    .price-row { display: flex; justify-content: space-between; align-items: center; margin: 6px 0; }
+    .price-val { font-size: 20px; font-weight: 800; color: #ffcc00; }
+    #driverPanel { display: none; height: 100%; padding-top: 72px; padding-inline: 14px; overflow-y: auto; }
+    .order-card { background: #1e1e20; border: 1px solid #333; border-radius: 16px; padding: 14px; margin-bottom: 12px; }
+    .order-header { display: flex; justify-content: space-between; font-weight: bold; margin-bottom: 6px; color: #ffcc00; }
+    .order-detail { font-size: 13px; color: #ccc; margin-bottom: 4px; }
+  </style>
+</head>
+<body>
+
+  <div id="authScreen">
+    <div class="logo">🚖 Qorao'zak Taxi</div>
+    <div class="sub">Tuman ichida 10–15 ming so'm. Tez va qulay!</div>
+    <input type="text" id="userName" placeholder="Ismingiz (masalan: Sardor)" />
+    <input type="tel" id="userPhone" value="+998 " placeholder="+998 90 123 45 67" />
+    <select id="userRole">
+      <option value="client">🙋‍♂️ Mijoz (Taksi chaqirish)</option>
+      <option value="driver">🚕 Haydovchi (Zakaz olish)</option>
+    </select>
+    <button class="btn" onclick="registerUser()">Kirish</button>
+  </div>
+
+  <div class="topbar" id="topBar" style="display:none;">
+    <div>
+      <div id="displayUser" style="font-size:13px; font-weight:bold;">Foydalanuvchi</div>
+      <div id="displayPhone" style="font-size:11px; color:#aaa;">+998</div>
+    </div>
+    <div class="role-switch">
+      <button class="role-btn active" id="btnClient" onclick="switchRole('client')">Mijoz</button>
+      <button class="role-btn" id="btnDriver" onclick="switchRole('driver')">Haydovchi</button>
+    </div>
+  </div>
+
+  <div id="clientView" style="height:100%; display:none;">
+    <div id="map"></div>
+    <div class="panel">
+      <div>
+        <span class="tariff-badge" id="zoneLabel">Qorao'zak tumani</span>
+        <div class="box" id="fromLoc">📍 Sizning joylashuvingiz: Qorao'zak markazi</div>
+        <div class="box" id="toLoc">🏁 Borish manzili: Xaritadan nuqtani bosing</div>
+        <div class="price-row">
+          <span id="distLabel" style="font-size:14px; color:#aaa;">Masofa: 0 km</span>
+          <span class="price-val" id="priceLabel">10 000 so'm</span>
+        </div>
+      </div>
+      <div id="clientActionArea">
+        <button class="btn" onclick="createOrder()">Taksi chaqirish</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="driverPanel">
+    <h3 style="margin-bottom:12px; color:#ffcc00;">📋 Faol buyurtmalar (Qorao'zak)</h3>
+    <div id="ordersList"></div>
+  </div>
+
+  <script>
+    const QORAUZAK_CENTER = [43.0258, 59.9986];
+    let currentUser = JSON.parse(localStorage.getItem('q_taxi_user')) || null;
+    let startCoords = [...QORAUZAK_CENTER];
+    let endCoords = null;
+    let calculatedPrice = 10000;
+    let calculatedDist = 0;
+    let zoneType = "Tuman ichida";
+    let map, startMarker, endMarker, routeLine;
+
+    function initApp() {
+      if (currentUser) {
+        document.getElementById('authScreen').style.display = 'none';
+        document.getElementById('topBar').style.display = 'flex';
+        document.getElementById('displayUser').innerText = currentUser.name;
+        document.getElementById('displayPhone').innerText = currentUser.phone;
+        initMap();
+        switchRole(currentUser.role);
+      }
+    }
+
+    function registerUser() {
+      const name = document.getElementById('userName').value.trim();
+      const phone = document.getElementById('userPhone').value.trim();
+      const role = document.getElementById('userRole').value;
+      if (!name || phone.length < 9) {
+        alert("Iltimos, ismingiz va telefon raqamingizni to'liq kiriting!");
+        return;
+      }
+      currentUser = { name, phone, role };
+      localStorage.setItem('q_taxi_user', JSON.stringify(currentUser));
+      initApp();
+    }
+
+    function switchRole(role) {
+      currentUser.role = role;
+      localStorage.setItem('q_taxi_user', JSON.stringify(currentUser));
+      document.getElementById('btnClient').classList.toggle('active', role === 'client');
+      document.getElementById('btnDriver').classList.toggle('active', role === 'driver');
+      if (role === 'client') {
+        document.getElementById('clientView').style.display = 'block';
+        document.getElementById('driverPanel').style.display = 'none';
+        setTimeout(() => { if (map) map.invalidateSize(); }, 200);
+      } else {
+        document.getElementById('clientView').style.display = 'none';
+        document.getElementById('driverPanel').style.display = 'block';
+        renderDriverOrders();
+      }
+    }
+
+    function initMap() {
+      if (map) return;
+      map = L.map('map', { zoomControl: false }).setView(QORAUZAK_CENTER, 14);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+      L.circle(QORAUZAK_CENTER, { color: '#30d158', fillColor: '#30d158', fillOpacity: 0.08, radius: 7000 }).addTo(map);
+      startMarker = L.marker(startCoords).addTo(map).bindPopup("Siz shu yerdasiz").openPopup();
+
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(pos => {
+          startCoords = [pos.coords.latitude, pos.coords.longitude];
+          map.setView(startCoords, 15);
+          startMarker.setLatLng(startCoords);
+          document.getElementById('fromLoc').innerText = `📍 Sizning GPS: ${startCoords[0].toFixed(4)}, ${startCoords[1].toFixed(4)}`;
+        });
+      }
+
+      map.on('click', function(e) {
+        endCoords = [e.latlng.lat, e.latlng.lng];
+        if (endMarker) map.removeLayer(endMarker);
+        if (routeLine) map.removeLayer(routeLine);
+        endMarker = L.marker(endCoords).addTo(map).bindPopup("Borish manzili").openPopup();
+        routeLine = L.polyline([startCoords, endCoords], { color: '#ffcc00', weight: 5 }).addTo(map);
+
+        const distMeters = map.distance(startCoords, endCoords);
+        calculatedDist = parseFloat((distMeters / 1000).toFixed(1));
+        const distFromCenter = map.distance(QORAUZAK_CENTER, endCoords) / 1000;
+
+        if (distFromCenter <= 7 && calculatedDist <= 7) {
+          zoneType = "Qorao'zak tumani ichida";
+          const raw = 10000 + (calculatedDist / 7) * 5000;
+          calculatedPrice = Math.min(15000, Math.max(10000, Math.round(raw / 500) * 500));
+          document.getElementById('zoneLabel').style.color = "#30d158";
+        } else {
+          zoneType = "Tuman tashqarisiga chiqish";
+          const extraKm = Math.max(1, calculatedDist - 7);
+          calculatedPrice = Math.round((15000 + extraKm * 2500) / 500) * 500;
+          document.getElementById('zoneLabel').style.color = "#ff9f0a";
+        }
+
+        document.getElementById('zoneLabel').innerText = zoneType;
+        document.getElementById('toLoc').innerText = `🏁 Manzil: ${endCoords[0].toFixed(4)}, ${endCoords[1].toFixed(4)}`;
+        document.getElementById('distLabel').innerText = `Masofa: ${calculatedDist} km`;
+        document.getElementById('priceLabel').innerText = `${calculatedPrice.toLocaleString()} so'm`;
+      });
+    }
+
+    function createOrder() {
+      if (!endCoords) {
+        alert("Avval xaritadan boradigan manzilingizni bosing!");
+        return;
+    
