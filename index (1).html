@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111827">
+<title>QaraTaxi</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#0f172a;--card:#1e293b;--line:#334155;--txt:#f1f5f9;--mut:#94a3b8;--y:#facc15;--g:#22c55e;--r:#ef4444;--b:#38bdf8}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding-bottom:env(safe-area-inset-bottom)}
+#app{max-width:520px;margin:0 auto;padding:0 14px 40px}
+header{display:flex;align-items:center;justify-content:space-between;padding:14px 0;position:sticky;top:0;background:var(--bg);z-index:5}
+header b{font-size:20px;color:var(--y)}
+header small{display:block;color:var(--mut);font-size:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin:12px 0}
+h2{margin:0 0 10px;font-size:17px}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+input,select{width:100%;padding:13px;border-radius:12px;border:1px solid var(--line);background:#0b1220;color:var(--txt);font-size:16px}
+input:focus,select:focus{outline:2px solid var(--y);border-color:transparent}
+button{border:0;border-radius:12px;padding:13px 16px;font-size:16px;font-weight:600;cursor:pointer;background:var(--line);color:var(--txt)}
+button:active{transform:scale(.98)}
+.btn{width:100%;margin-top:14px}
+.y{background:var(--y);color:#111}
+.g{background:var(--g);color:#052e16}
+.r{background:var(--r);color:#fff}
+.s{padding:8px 12px;font-size:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>*{flex:1}
+.mut{color:var(--mut);font-size:13px}
+.badge{display:inline-block;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:700}
+.b-new{background:#422006;color:var(--y)}.b-accepted{background:#082f49;color:var(--b)}.b-done{background:#052e16;color:var(--g)}.b-cancelled{background:#450a0a;color:#fca5a5}
+.route{font-size:16px;margin:6px 0}
+.route span{color:var(--mut);font-size:12px;display:block}
+.price{font-size:20px;font-weight:800;color:var(--y)}
+.tabs{display:flex;gap:8px;margin:4px 0 8px}
+.tabs button{flex:1;background:var(--card)}
+.tabs button.on{background:var(--y);color:#111}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat{background:#0b1220;border-radius:12px;padding:12px}
+.stat b{display:block;font-size:18px}
+.center{text-align:center;padding-top:60px}
+.logo{font-size:64px}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111;color:#fff;padding:12px 18px;border-radius:12px;border:1px solid var(--line);opacity:0;pointer-events:none;transition:.25s;max-width:90%;z-index:99}
+#toast.on{opacity:1}
+a{color:var(--b)}
+.empty{color:var(--mut);text-align:center;padding:18px 0}
+code{background:#0b1220;padding:2px 6px;border-radius:6px;font-size:13px}
+#pmap{height:320px;border-radius:14px;border:1px solid var(--line);margin-top:8px;z-index:0}
+.modes{display:flex;gap:8px;margin-top:10px}
+.modes button{flex:1;background:#0b1220;border:2px solid var(--line)}
+.modes button.on{border-color:var(--y);color:var(--y)}
+.pin{font-size:28px;line-height:30px;text-align:center;background:none;border:0}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+/* ============ SOZLAMALAR (faqat shu qismni o'zgartiring) ============ */
+const firebaseConfig = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "YOUR_PROJECT.firebaseapp.com",
+  projectId: "YOUR_PROJECT_ID",
+  storageBucket: "YOUR_PROJECT.appspot.com",
+  messagingSenderId: "",
+  appId: ""
+};
+const OWNER_EMAIL = "kadrimbetovamaryam008@gmail.com"; // egasi paneli shu email uchun ochiladi
+const COMMISSION = 10;                                   // foiz (%) — har safardan egasiga
+const REGION = "Qoraqalpog'iston, Qorauzak tumani";
+const CURRENCY = "so'm";
+const MAP_CENTER = [43.0275, 60.0125];                   // Qorauzak (xarita markazi)
+const MAP_ZOOM = 14;
+const PRICE_BASE = 5000, PRICE_PER_KM = 2000, MIN_PRICE = 5000; // taklif qilinadigan narx formulasi
+/* ===================================================================== */
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = n => Number(n || 0).toLocaleString('ru-RU') + ' ' + CURRENCY;
+const tms = r => (r.createdAt && r.createdAt.toMillis) ? r.createdAt.toMillis() : Date.now();
+const fmt = r => { const d = new Date(tms(r)); return d.toLocaleDateString('uz-UZ') + ' ' + d.toLocaleTimeString('uz-UZ', {hour:'2-digit', minute:'2-digit'}); };
+const STATUS = {new:'Haydovchi qidirilmoqda', accepted:"Haydovchi yo'lda", done:'Yakunlandi', cancelled:'Bekor qilindi'};
+
+let auth, db, user = null, profile = null, unsubs = [];
+let data = {rides: [], newRides: [], myDriverRides: [], users: []};
+const newDraft = phone => ({from:'', to:'', phone: phone || '', price:'', fromLL:null, toLL:null, fromAuto:false, toAuto:false, mode:'from', view:null, priceTouched:false});
+let draft = newDraft('');
+let map = null, mFrom = null, mTo = null;
+let tab = 'rides';
+let pendingRender = false;
+let lastNewCount = 0;
+
+function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2600); }
+function beep(){ try{ const c = new (window.AudioContext||window.webkitAudioContext)(); const o = c.createOscillator(); const g = c.createGain(); o.connect(g); g.connect(c.destination); o.frequency.value = 880; g.gain.value = .15; o.start(); o.stop(c.currentTime + .25); }catch(e){} }
+function isOwner(){ return user && user.email === OWNER_EMAIL; }
+function clearSubs(){ unsubs.forEach(u => u()); unsubs = []; data = {rides: [], newRides: [], myDriverRides: [], users: []}; }
+const commissionOf = price => Math.round(Number(price || 0) * COMMISSION / 100);
+
+/* ---------- PWA manifest (o'rnatish uchun) ---------- */
+try{
+  const icon = "data:image/svg+xml," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='96' fill='#facc15'/><text x='256' y='350' font-size='280' text-anchor='middle'>🚕</text></svg>");
+  const mf = {name:'QaraTaxi', short_name:'QaraTaxi', start_url: location.href.split('#')[0], display:'standalone', background_color:'#0f172a', theme_color:'#111827', icons:[{src:icon, sizes:'512x512', type:'image/svg+xml', purpose:'any'}]};
+  const l = document.createElement('link'); l.rel = 'manifest'; l.href = URL.createObjectURL(new Blob([JSON.stringify(mf)], {type:'application/manifest+json'})); document.head.appendChild(l);
+}catch(e){}
+
+/* ---------- Boshlanish ---------- */
+if (firebaseConfig.apiKey === "YOUR_API_KEY") {
+  $('#app').innerHTML = `<div class="center"><div class="logo">🚕</div><h2>QaraTaxi</h2>
+  <div class="card" style="text-align:left"><b>Sozlash kerak</b><p class="mut">Faylning yuqorisidagi <code>firebaseConfig</code> ichiga Firebase loyihangiz (QaraTaxi) ma'lumotlarini kiriting.</p></div></div>`;
+} else {
+  firebase.initializeApp(firebaseConfig);
+  auth = firebase.auth();
+  db = firebase.firestore();
+  auth.getRedirectResult().catch(() => {});
+  auth.onAuthStateChanged(onAuth);
+}
+
+async function onAuth(u){
+  clearSubs();
+  user = u; profile = null;
+  if (!u) return renderLogin();
+  try{
+    const snap = await db.collection('users').doc(u.uid).get();
+    if (!snap.exists) {
+      if (isOwner()) {
+        await db.collection('users').doc(u.uid).set({name: u.displayName || 'Egasi', email: u.email, role:'owner', approved:true, createdAt: firebase.firestore.FieldValue.serverTimestamp()});
+        return onAuth(u);
+      }
+      return renderRole();
+    }
+    profile = snap.data();
+    if (isOwner() && profile.role !== 'owner') profile.role = 'owner';
+    startListeners();
+  }catch(e){ console.error(e); toast('Xatolik: ' + e.message); }
+}
+
+function startListeners(){
+  const rides = db.collection('rides');
+  const refresh = () => requestRender();
+  if (isOwner()) {
+    unsubs.push(rides.onSnapshot(s => { data.rides = s.docs.map(d => ({id:d.id, ...d.data()})); refresh(); }, err => toast(err.message)));
+    unsubs.push(db.collection('users').onSnapshot(s => { data.users = s.docs.map(d => ({id:d.id, ...d.data()})); refresh(); }, err => toast(err.message)));
+  } else if (profile.role === 'passenger') {
+    unsubs.push(rides.where('passengerId','==',user.uid).onSnapshot(s => { data.rides = s.docs.map(d => ({id:d.id, ...d.data()})); refresh(); }, err => toast(err.message)));
+  } else if (profile.role === 'driver') {
+    unsubs.push(db.collection('users').doc(user.uid).onSnapshot(d => { if (d.exists) { profile = d.data(); refresh(); } }));
+    unsubs.push(rides.where('status','==','new').onSnapshot(s => {
+      data.newRides = s.docs.map(d => ({id:d.id, ...d.data()}));
+      if (data.newRides.length > lastNewCount && profile.approved) { beep(); toast('Yangi buyurtma!'); }
+      lastNewCount = data.newRides.length; refresh();
+    }, err => toast(err.message)));
+    unsubs.push(rides.where('driverId','==',user.uid).onSnapshot(s => { data.myDriverRides = s.docs.map(d => ({id:d.id, ...d.data()})); refresh(); }, err => toast(err.message)));
+  }
+  requestRender();
+}
+
+function requestRender(){
+  const a = document.activeElement;
+  if (a && (a.tagName === 'INPUT' || a.tagName === 'SELECT') && $('#app').contains(a)) { pendingRender = true; return; }
+  renderMain();
+}
+document.addEventListener('focusout', () => { if (pendingRender) setTimeout(() => { const a = document.activeElement; if (!(a && (a.tagName === 'INPUT' || a.tagName === 'SELECT'))) { pendingRender = false; renderMain(); } }, 50); });
+
+/* ---------- Xarita ---------- */
+const pinIcon = (emoji, ax, ay) => L.divIcon({html: emoji, className: 'pin', iconSize: [30, 30], iconAnchor: [ax, ay]});
+function distKm(a, b){
+  const R = 6371, r = x => x * Math.PI / 180, dLa = r(b[0] - a[0]), dLo = r(b[1] - a[1]);
+  const h = Math.sin(dLa / 2) ** 2 + Math.cos(r(a[0])) * Math.cos(r(b[0])) * Math.sin(dLo / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+function suggestPrice(){
+  if (!draft.fromLL || !draft.toLL || draft.priceTouched) return;
+  const km = distKm(draft.fromLL, draft.toLL) * 1.3;
+  draft.price = String(Math.max(MIN_PRICE, Math.round((PRICE_BASE + km * PRICE_PER_KM) / 500) * 500));
+  const p = $('#d-price'); if (p) p.value = draft.price;
+}
+async function geocode(ll){
+  try{
+    const r = await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=uz&lat=' + ll[0] + '&lon=' + ll[1]);
+    const j = await r.json(), a = j.address || {};
+    const s = [a.road, a.house_number, a.neighbourhood || a.suburb || a.village || a.hamlet].filter(Boolean).join(', ');
+    return s || (j.display_name || '').split(',').slice(0, 2).join(',').trim();
+  }catch(e){ return ''; }
+}
+function updModes(){ document.querySelectorAll('.modes button').forEach(b => b.classList.toggle('on', b.dataset.id === draft.mode)); }
+async function setPoint(kind, ll){
+  draft[kind + 'LL'] = ll;
+  if (map) {
+    if (kind === 'from') { if (mFrom) mFrom.setLatLng(ll); else mFrom = L.marker(ll, {icon: pinIcon('🟢', 15, 15)}).addTo(map); }
+    else { if (mTo) mTo.setLatLng(ll); else mTo = L.marker(ll, {icon: pinIcon('🏁', 6, 28)}).addTo(map); }
+  }
+  const inp = $('#d-' + kind);
+  if (!draft[kind] || draft[kind + 'Auto']) { draft[kind] = 'Xaritadagi nuqta'; draft[kind + 'Auto'] = true; if (inp) inp.value = draft[kind]; }
+  if (kind === 'from' && !draft.toLL) { draft.mode = 'to'; updModes(); }
+  if (map && draft.fromLL && draft.toLL) map.fitBounds([draft.fromLL, draft.toLL], {padding: [50, 50], maxZoom: 17});
+  suggestPrice();
+  const addr = await geocode(ll);
+  if (addr && draft[kind + 'Auto'] && draft[kind + 'LL'] === ll) { draft[kind] = addr; const i2 = $('#d-' + kind); if (i2) i2.value = addr; }
+}
+function initMap(){
+  if (map) { map.remove(); map = null; }
+  mFrom = mTo = null;
+  const el = $('#pmap');
+  if (!el || typeof L === 'undefined') return;
+  const v = draft.view;
+  map = L.map(el).setView(v ? v.c : MAP_CENTER, v ? v.z : MAP_ZOOM);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '&copy; OpenStreetMap'}).addTo(map);
+  if (draft.fromLL) mFrom = L.marker(draft.fromLL, {icon: pinIcon('🟢', 15, 15)}).addTo(map);
+  if (draft.toLL) mTo = L.marker(draft.toLL, {icon: pinIcon('🏁', 6, 28)}).addTo(map);
+  map.on('moveend', () => { const c = map.getCenter(); draft.view = {c: [c.lat, c.lng], z: map.getZoom()}; });
+  map.on('click', e => setPoint(draft.mode, [e.latlng.lat, e.latlng.lng]));
+}
+function mapLink(r){
+  if (r.fromLat == null || r.toLat == null) return '';
+  const km = distKm([r.fromLat, r.fromLng], [r.toLat, r.toLng]) * 1.3;
+  return `<div style="margin-top:6px"><a href="https://www.google.com/maps/dir/?api=1&origin=${r.fromLat},${r.fromLng}&destination=${r.toLat},${r.toLng}&travelmode=driving" target="_blank" rel="noopener">🧭 Xaritada ko'rish</a> <span class="mut">· ~${km.toFixed(1)} km</span></div>`;
+}
+
+/* ---------- Ekranlar ---------- */
+function renderLogin(){
+  $('#app').innerHTML = `<div class="center"><div class="logo">🚕</div><h1 style="margin:8px 0;color:var(--y)">QaraTaxi</h1>
+  <p class="mut">${esc(REGION)}</p>
+  <button class="btn y" data-act="login">Google orqali kirish</button></div>`;
+}
+
+function renderRole(){
+  $('#app').innerHTML = `<header><div><b>QaraTaxi</b><small>${esc(user.email)}</small></div><button class="s" data-act="logout">Chiqish</button></header>
+  <div class="card"><h2>Siz kimsiz?</h2>
+  <label>Ism</label><input id="r-name" value="${esc(user.displayName || '')}" placeholder="Ismingiz">
+  <label>Telefon</label><input id="r-phone" type="tel" placeholder="+998 90 123 45 67">
+  <label>Rol</label><select id="r-role"><option value="passenger">Yo'lovchi</option><option value="driver">Haydovchi</option></select>
+  <div id="r-car" style="display:none"><label>Mashina (marka, rangi)</label><input id="r-model" placeholder="Nexia 3, oq">
+  <label>Davlat raqami</label><input id="r-plate" placeholder="01 A 123 AA"></div>
+  <button class="btn y" data-act="saveRole">Davom etish</button></div>`;
+  $('#r-role').onchange = e => { $('#r-car').style.display = e.target.value === 'driver' ? 'block' : 'none'; };
+}
+
+function header(){
+  const roleName = {owner:'Egasi', driver:'Haydovchi', passenger:"Yo'lovchi"}[profile.role] || '';
+  return `<header><div><b>🚕 QaraTaxi</b><small>${esc(profile.name)} · ${roleName}</small></div><button class="s" data-act="logout">Chiqish</button></header>`;
+}
+
+function rideCard(r, opts = {}){
+  return `<div class="card">
+    <div class="row" style="justify-content:space-between"><span class="badge b-${r.status}">${STATUS[r.status] || r.status}</span><span class="mut" style="flex:none">${fmt(r)}</span></div>
+    <div class="route"><span>Qayerdan</span>${esc(r.from)}</div>
+    <div class="route"><span>Qayerga</span>${esc(r.to)}</div>
+    <div class="row" style="justify-content:space-between"><span class="price">${money(r.price)}</span>${opts.showPassenger ? `<a href="tel:${esc(r.phone)}" style="flex:none">📞 ${esc(r.passengerName)}</a>` : ''}</div>
+    ${mapLink(r)}
+    ${r.driverName && opts.showDriver ? `<div class="mut" style="margin-top:6px">Haydovchi: <b>${esc(r.driverName)}</b> · ${esc(r.car || '')} ${esc(r.plate || '')} · <a href="tel:${esc(r.driverPhone)}">📞 ${esc(r.driverPhone)}</a></div>` : ''}
+    ${opts.actions || ''}
+  </div>`;
+}
+
+function renderMain(){
+  pendingRender = false;
+  if (!user || !profile) return;
+  let body = '';
+  if (isOwner()) body = ownerView();
+  else if (profile.role === 'driver') body = driverView();
+  else body = passengerView();
+  if (map) { map.remove(); map = null; }
+  $('#app').innerHTML = header() + body;
+  initMap();
+}
+
+/* ----- Yo'lovchi ----- */
+function passengerView(){
+  const rides = [...data.rides].sort((a,b) => tms(b) - tms(a));
+  const active = rides.find(r => r.status === 'new' || r.status === 'accepted');
+  const history = rides.filter(r => r !== active);
+  let html = '';
+  if (active) {
+    html += `<h2>Joriy buyurtma</h2>` + rideCard(active, {showDriver:true, actions: active.status === 'new' ? `<button class="btn r" data-act="cancelRide" data-id="${active.id}">Bekor qilish</button>` : ''});
+  } else {
+    if (!draft.phone) draft.phone = profile.phone || '';
+    html += `<div class="card"><h2>Taksi chaqirish</h2><div class="mut">${esc(REGION)}. Tugmani tanlang, so'ng xaritada nuqtani bosing.</div>
+      <div class="modes"><button data-act="mode" data-id="from" class="${draft.mode === 'from' ? 'on' : ''}">🟢 Qayerdan</button><button data-act="mode" data-id="to" class="${draft.mode === 'to' ? 'on' : ''}">🏁 Qayerga</button></div>
+      <div id="pmap"></div>
+      <button class="btn s" data-act="locate" style="margin-top:8px">📍 Mening joylashuvim (qayerdan)</button>
+      <label>Qayerdan (mo'ljal qo'shishingiz mumkin)</label><input id="d-from" value="${esc(draft.from)}" placeholder="Xaritada belgilang">
+      <label>Qayerga</label><input id="d-to" value="${esc(draft.to)}" placeholder="Xaritada belgilang">
+      <label>Telefon</label><input id="d-phone" type="tel" value="${esc(draft.phone)}" placeholder="+998 ...">
+      <label>Taklif qilgan narx (${CURRENCY})</label><input id="d-price" type="number" inputmode="numeric" value="${esc(draft.price)}" placeholder="10000">
+      <button class="btn y" data-act="order">Buyurtma berish</button></div>`;
+  }
+  html += `<h2 style="margin-top:20px">Tarix</h2>` + (history.length ? history.slice(0, 20).map(r => rideCard(r, {showDriver:true})).join('') : `<div class="empty">Hali safarlar yo'q</div>`);
+  return html;
+}
+
+/* ----- Haydovchi ----- */
+function driverView(){
+  if (!profile.approved) {
+    return `<div class="card"><h2>⏳ Tasdiqlash kutilmoqda</h2><p class="mut">Egasi sizni tasdiqlagach, buyurtmalarni ko'ra olasiz. Keyinroq qayta kiring.</p></div>`;
+  }
+  const mine = [...data.myDriverRides].sort((a,b) => tms(b) - tms(a));
+  const active = mine.find(r => r.status === 'accepted');
+  const done = mine.filter(r => r.status === 'done');
+  const unsettled = done.filter(r => !r.settled).reduce((s, r) => s + (r.commission || 0), 0);
+  const earned = done.reduce((s, r) => s + (r.price || 0), 0);
+  let html = `<div class="card"><div class="stats">
+    <div class="stat"><span class="mut">Safarlar</span><b>${done.length}</b></div>
+    <div class="stat"><span class="mut">Daromad</span><b>${money(earned)}</b></div>
+    <div class="stat" style="grid-column:1/3"><span class="mut">Egasiga to'lanishi kerak (${COMMISSION}%)</span><b style="color:var(--y)">${money(unsettled)}</b></div></div></div>`;
+  if (active) {
+    html += `<h2>Joriy safar</h2>` + rideCard(active, {showPassenger:true, actions: `<div class="row" style="margin-top:12px"><button class="g" data-act="finish" data-id="${active.id}">Yakunlash</button><button class="r" data-act="driverCancel" data-id="${active.id}">Bekor qilish</button></div>`});
+  } else {
+    const list = [...data.newRides].sort((a,b) => tms(a) - tms(b));
+    html += `<h2>Yangi buyurtmalar (${list.length})</h2>` + (list.length ? list.map(r => rideCard(r, {actions: `<button class="btn g" data-act="accept" data-id="${r.id}">Qabul qilish</button>`})).join('') : `<div class="empty">Hozircha buyurtma yo'q…</div>`);
+  }
+  html += `<h2 style="margin-top:20px">Oxirgi safarlar</h2>` + (done.length ? done.slice(0, 10).map(r => rideCard(r, {})).join('') : `<div class="empty">Hali safarlar yo'q</div>`);
+  return html;
+}
+
+/* ----- Egasi ----- */
+function ownerView(){
+  const done = data.rides.filter(r => r.status === 'done');
+  const turnover = done.reduce((s, r) => s + (r.price || 0), 0);
+  const comm = done.reduce((s, r) => s + (r.commission || 0), 0);
+  const unsettled = done.filter(r => !r.settled).reduce((s, r) => s + (r.commission || 0), 0);
+  let html = `<div class="card"><div class="stats">
+    <div class="stat"><span class="mut">Bajarilgan safar</span><b>${done.length}</b></div>
+    <div class="stat"><span class="mut">Aylanma</span><b>${money(turnover)}</b></div>
+    <div class="stat"><span class="mut">Jami komissiya</span><b style="color:var(--y)">${money(comm)}</b></div>
+    <div class="stat"><span class="mut">To'lanmagan</span><b style="color:var(--r)">${money(unsettled)}</b></div></div></div>
+    <div class="tabs"><button class="${tab === 'rides' ? 'on' : ''}" data-act="tab" data-id="rides">Buyurtmalar</button><button class="${tab === 'drivers' ? 'on' : ''}" data-act="tab" data-id="drivers">Haydovchilar</button></div>`;
+  if (tab === 'drivers') {
+    const drivers = data.users.filter(u => u.role === 'driver');
+    html += drivers.length ? drivers.map(d => {
+      const mine = done.filter(r => r.driverId === d.id);
+      const owe = mine.filter(r => !r.settled).reduce((s, r) => s + (r.commission || 0), 0);
+      return `<div class="card"><div class="row" style="justify-content:space-between"><b>${esc(d.name)}</b><span class="badge ${d.approved ? 'b-done' : 'b-cancelled'}" style="flex:none">${d.approved ? 'Faol' : 'Tasdiqlanmagan'}</span></div>
+        <div class="mut">${esc(d.car || '')} · ${esc(d.plate || '')}</div>
+        <div class="mut"><a href="tel:${esc(d.phone)}">📞 ${esc(d.phone)}</a> · Safarlar: ${mine.length}</div>
+        <div style="margin:8px 0">To'lashi kerak: <b style="color:var(--y)">${money(owe)}</b></div>
+        <div class="row"><button class="${d.approved ? 'r' : 'g'}" data-act="toggleDriver" data-id="${d.id}">${d.approved ? 'Bloklash' : 'Tasdiqlash'}</button>
+        ${owe > 0 ? `<button class="y" data-act="settle" data-id="${d.id}">To'landi</button>` : ''}</div></div>`;
+    }).join('') : `<div class="empty">Haydovchilar yo'q</div>`;
+  } else {
+    const rides = [...data.rides].sort((a,b) => tms(b) - tms(a)).slice(0, 50);
+    html += rides.length ? rides.map(r => rideCard(r, {showPassenger:true, showDriver:true})).join('') : `<div class="empty">Buyurtmalar yo'q</div>`;
+  }
+  return html;
+}
+
+/* ---------- Harakatlar ---------- */
+document.addEventListener('input', e => {
+  const m = {'d-from':'from','d-to':'to','d-phone':'phone','d-price':'price'}[e.target.id];
+  if (m) {
+    draft[m] = e.target.value;
+    if (m === 'from' || m === 'to') draft[m + 'Auto'] = false;
+    if (m === 'price') draft.priceTouched = true;
+  }
+});
+
+document.addEventListener('click', async e => {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const act = el.dataset.act, id = el.dataset.id;
+  const TS = firebase.firestore.FieldValue.serverTimestamp();
+  try{
+    if (act === 'login') {
+      const p = new firebase.auth.GoogleAuthProvider();
+      try{ await auth.signInWithPopup(p); } catch(err){ if (err.code !== 'auth/popup-closed-by-user') await auth.signInWithRedirect(p); }
+    }
+    else if (act === 'logout') { await auth.signOut(); }
+    else if (act === 'saveRole') {
+      const name = $('#r-name').value.trim(), phone = $('#r-phone').value.trim(), role = $('#r-role').value;
+      if (!name || phone.length < 7) return toast('Ism va telefonni kiriting');
+      const doc = {name, phone, email: user.email, role, approved: role === 'passenger', createdAt: TS};
+      if (role === 'driver') {
+        doc.car = $('#r-model').value.trim(); doc.plate = $('#r-plate').value.trim();
+        if (!doc.car || !doc.plate) return toast('Mashina va raqamni kiriting');
+      }
+      await db.collection('users').doc(user.uid).set(doc);
+      onAuth(user);
+    }
+    else if (act === 'order') {
+      if (!draft.fromLL || !draft.toLL) return toast('Xaritada "Qayerdan" va "Qayerga" nuqtalarini belgilang');
+      const from = draft.from.trim() || 'Xaritadagi nuqta', to = draft.to.trim() || 'Xaritadagi nuqta', phone = draft.phone.trim(), price = parseInt(draft.price, 10);
+      if (phone.length < 7) return toast('Telefonni kiriting');
+      if (!(price > 0)) return toast('Narxni kiriting');
+      await db.collection('rides').add({passengerId: user.uid, passengerName: profile.name, phone, from, to, fromLat: draft.fromLL[0], fromLng: draft.fromLL[1], toLat: draft.toLL[0], toLng: draft.toLL[1], price, status:'new', driverId:null, createdAt: TS});
+      draft = newDraft(phone);
+      toast('Buyurtma yuborildi');
+    }
+    else if (act === 'mode') { draft.mode = id; updModes(); }
+    else if (act === 'locate') {
+      if (!navigator.geolocation) return toast('Joylashuv qo\'llab-quvvatlanmaydi');
+      navigator.geolocation.getCurrentPosition(
+        pos => { const ll = [pos.coords.latitude, pos.coords.longitude]; draft.mode = 'from'; if (map) map.setView(ll, 16); setPoint('from', ll); },
+        () => toast('Joylashuvga ruxsat bering yoki xaritada bosing'),
+        {enableHighAccuracy: true, timeout: 10000});
+    }
+    else if (act === 'cancelRide') { await db.collection('rides').doc(id).update({status:'cancelled'}); }
+    else if (act === 'accept') {
+      const ref = db.collection('rides').doc(id);
+      await db.runTransaction(async tx => {
+        const s = await tx.get(ref);
+        if (!s.exists || s.data().status !== 'new') throw new Error('Buyurtmani boshqa haydovchi oldi');
+        tx.update(ref, {status:'accepted', driverId: user.uid, driverName: profile.name, driverPhone: profile.phone, car: profile.car || '', plate: profile.plate || '', acceptedAt: TS});
+      });
+      toast('Qabul qilindi');
+    }
+    else if (act === 'driverCancel') { await db.collection('rides').doc(id).update({status:'new', driverId:null, driverName:null, driverPhone:null, car:null, plate:null}); }
+    else if (act === 'finish') {
+      const r = data.myDriverRides.find(x => x.id === id);
+      await db.collection('rides').doc(id).update({status:'done', commission: commissionOf(r.price), settled:false, finishedAt: TS});
+      toast('Safar yakunlandi');
+    }
+    else if (act === 'tab') { tab = id; renderMain(); }
+    else if (act === 'toggleDriver') {
+      const d = data.users.find(u => u.id === id);
+      await db.collection('users').doc(id).update({approved: !d.approved});
+    }
+    else if (act === 'settle') {
+      const d = data.users.find(u => u.id === id);
+      if (!confirm(d.name + ' komissiyani to\'ladimi?')) return;
+      const batch = db.batch();
+      data.rides.filter(r => r.driverId === id && r.status === 'done' && !r.settled).forEach(r => batch.update(db.collection('rides').doc(r.id), {settled:true}));
+      await batch.commit();
+      toast("To'langan deb belgilandi");
+    }
+  }catch(err){ console.error(err); toast(err.message || 'Xatolik'); }
+});
+</script>
+</body>
+</html>
